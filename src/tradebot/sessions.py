@@ -78,7 +78,7 @@ def _events(spec: dict, cfg: Config, cols: dict[str, list[Bar]], rng: random.Ran
 def replay(cfg: Config, session: dict) -> dict:
     syms = session["symbols"]
     bars = {s: [Bar(s, *row) for row in session["bars"][s]] for s in syms}
-    sim = SimBroker(cfg.instruments)
+    sim = SimBroker(cfg.instruments, cfg.costs)
     svc = ExecutionService(cfg, sim)
     by_minute: dict[int, list[dict]] = {}
     for e in session["events"]:
@@ -128,7 +128,8 @@ def record(cfg: Config, out_dir: Path) -> list[Path]:
         events = _events(spec, cfg, cols, rng)
         session = {"id": spec["id"], "day": spec["day"], "bots": spec["bots"], "symbols": syms,
                    "has_disconnects": spec["disconnects"], "has_manual_trade": spec["manual"],
-                   "bars": {s: [[b.ts, b.open, b.high, b.low, b.close, b.volume] for b in cols[s]] for s in syms},
+                   "bars": {s: [[b.ts, b.open, b.high, b.low, b.close, b.volume, b.spread, b.size] for b in cols[s]]
+                            for s in syms},
                    "events": events}
         session["expected"] = replay(cfg, session)
         p = out_dir / f"{spec['id']}.json"

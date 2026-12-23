@@ -47,13 +47,14 @@ def plain_bot(name="t", contract="MES", size=1):
 def test_costs_are_exact_on_a_hand_made_series(cfg):
     inst = cfg.inst("MES")
     prices = [5000, 5000, 5001, 5002, 5003, 5004, 5006, 5006]
-    bars = [bar("MES", i, float(p)) for i, p in enumerate(prices)]
-    res = run(plain_bot(size=2), inst, bars, Scripted(sides={1: 1, 5: 0}))
+    bars = [bar("MES", 30 + i, float(p)) for i, p in enumerate(prices)]
+    res = run(plain_bot(size=2), inst, bars, Scripted(sides={31: 1, 35: 0}), cfg.costs)
     (t,) = res.trades
-    # signal on minute 1, entry at minute 2's open + 1 tick; exit signal minute 5, out at minute 6's open - 1 tick
-    assert (t.entry_price, t.exit_price) == (5001.25, 5005.75)
-    assert t.gross_ticks == pytest.approx(18.0) and t.edge_ticks == pytest.approx(20.0)
-    assert t.net_usd == pytest.approx(2 * 4.5 * 5.0 - 4 * 0.62)
+    # signal on minute 31, in at minute 32's open plus 0.9 ticks (half a 1-tick spread, 0.4 of delay);
+    # exit signal on minute 35, out at minute 36's open less 0.9 ticks
+    assert t.entry_price == pytest.approx(5001.225) and t.exit_price == pytest.approx(5005.775)
+    assert t.gross_ticks == pytest.approx(18.2) and t.edge_ticks == pytest.approx(20.0)
+    assert t.net_usd == pytest.approx(2 * 4.55 * 5.0 - 4 * 0.62)
     assert [o.leg for o in res.orders] == ["entry", "exit"]
 
 
@@ -83,12 +84,12 @@ def planted_world(edge_ticks: float, days: int = 200, noise_ticks: float = 2.0, 
 def test_backtester_finds_a_planted_edge_and_nothing_more(cfg, planted):
     inst = cfg.inst("MES")
     bars, markers = planted_world(planted)
-    st = run(plain_bot(), inst, bars, Marker(markers=markers)).stats()
+    st = run(plain_bot(), inst, bars, Marker(markers=markers), cfg.costs).stats()
     assert st.trades == 200 * len(MARKERS)
     se = 2.0 * H ** 0.5 / st.trades ** 0.5                       # noise in the mean move, ticks
     assert abs(st.edge_ticks - planted) < 4 * se                 # before costs: the planted edge
-    assert st.gross_ticks == pytest.approx(st.edge_ticks - 2.0)  # one tick of slippage each side
-    expected_net = (planted - 2.0) * inst.tick_value - 2 * inst.commission
+    assert st.gross_ticks == pytest.approx(st.edge_ticks - 1.8)  # 0.9 ticks of cost each side
+    expected_net = (planted - 1.8) * inst.tick_value - 2 * inst.commission
     assert abs(st.net_usd - expected_net) < 4 * se * inst.tick_value + 0.01
 
 
@@ -107,6 +108,6 @@ def test_stats_window_filters_by_entry_time(cfg):
     inst = cfg.inst("MES")
     prices = [5000.0] * 12
     bars = [bar("MES", i, p) for i, p in enumerate(prices)]
-    res = run(plain_bot(), inst, bars, Scripted(sides={1: 1, 3: 0, 6: -1, 8: 0}))
+    res = run(plain_bot(), inst, bars, Scripted(sides={1: 1, 3: 0, 6: -1, 8: 0}), cfg.costs)
     assert res.stats().trades == 2
     assert res.stats(start_ts=ts(5)).trades == 1

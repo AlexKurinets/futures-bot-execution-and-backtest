@@ -11,7 +11,10 @@ the backtest results have a known answer:
   120) and reaches full strength by minute 180;
 * opening drive (MES only): on some days the first close outside the 30-minute opening
   range starts a move in that direction for the next 90 minutes. The share of such days
-  falls from 60% in 2023-24 to 10% in the final year.
+  falls from 60% in 2023-24 to 10% in the final year;
+* quotes: the top of the book at each bar's open, a spread in ticks and a displayed size,
+  wider and thinner at the open, a little wider at the close, and on MCL much wider and
+  thinner after the Wednesday inventory report. The cost model reads them.
 
 Nothing here is fitted to real prices. Prices are integer ticks times the tick size.
 """
@@ -29,14 +32,18 @@ from .config import DATA_DIR, load_instruments
 SEED = 20251231
 START, END = "2023-01-02", "2025-12-31"
 
+# quotes: wide = chance of a spread wider than one tick; size = median displayed contracts;
+#   floor = the smallest displayed size; report = chance of a wide spread after the MCL report.
 # vol: ticks per minute; drift_sd: ticks per minute; drift_hl: minutes;
 # drive: share of opening-drive days by year; drive_ticks: extra ticks per minute for drive_minutes.
 WORLD = {
     "MES": dict(start=4800.0, vol=4.0, drift_hl=60, drift_sd=0.40, drift_morning=0.3,
-                drive={2023: 0.6, 2024: 0.6, 2025: 0.1}, drive_ticks=0.40, drive_minutes=90),
-    "MNQ": dict(start=17000.0, vol=16.0, drift_hl=60, drift_sd=1.4),
-    "MGC": dict(start=2000.0, vol=5.0, drift_hl=90, drift_sd=0.45),
-    "MCL": dict(start=75.00, vol=4.0, drift_hl=5, drift_sd=0.9),
+                drive={2023: 0.6, 2024: 0.6, 2025: 0.1}, drive_ticks=0.40, drive_minutes=90,
+                quotes=dict(wide=0.02, size=150, floor=20)),
+    "MNQ": dict(start=17000.0, vol=16.0, drift_hl=60, drift_sd=1.4, quotes=dict(wide=0.08, size=15, floor=6)),
+    "MGC": dict(start=2000.0, vol=5.0, drift_hl=90, drift_sd=0.45, quotes=dict(wide=0.15, size=8, floor=3)),
+    "MCL": dict(start=75.00, vol=4.0, drift_hl=5, drift_sd=0.9,
+                quotes=dict(wide=0.10, size=12, floor=4, report=0.7)),
 }
 SYMBOLS = tuple(WORLD)
 
@@ -51,28 +58,31 @@ class BarArray:
     low: np.ndarray
     close: np.ndarray
     volume: np.ndarray
+    spread: np.ndarray
+    size: np.ndarray
 
     def __len__(self) -> int:
         return len(self.ts)
 
     def __iter__(self):
         s = self.symbol
-        for t, o, h, lo, c, v in zip(self.ts.tolist(), self.open.tolist(), self.high.tolist(),
-                                     self.low.tolist(), self.close.tolist(), self.volume.tolist()):
-            yield Bar(s, t, o, h, lo, c, v)
+        for t, o, h, lo, c, v, sp, sz in zip(self.ts.tolist(), self.open.tolist(), self.high.tolist(),
+                                             self.low.tolist(), self.close.tolist(), self.volume.tolist(),
+                                             self.spread.tolist(), self.size.tolist()):
+            yield Bar(s, t, o, h, lo, c, v, sp, sz)
 
     def between(self, start_ts: int | None = None, end_ts: int | None = None) -> "BarArray":
         lo = 0 if start_ts is None else int(np.searchsorted(self.ts, start_ts, "left"))
         hi = len(self.ts) if end_ts is None else int(np.searchsorted(self.ts, end_ts, "left"))
-        return BarArray(self.symbol, self.ts[lo:hi], self.open[lo:hi], self.high[lo:hi],
-                        self.low[lo:hi], self.close[lo:hi], self.volume[lo:hi])
+        return self.between_rows(lo, hi)
 
     def day(self, day_index: int) -> "BarArray":
         return self.between_rows(day_index * SESSION_BARS, (day_index + 1) * SESSION_BARS)
 
     def between_rows(self, lo: int, hi: int) -> "BarArray":
         return BarArray(self.symbol, self.ts[lo:hi], self.open[lo:hi], self.high[lo:hi],
-                        self.low[lo:hi], self.close[lo:hi], self.volume[lo:hi])
+                        self.low[lo:hi], self.close[lo:hi], self.volume[lo:hi], self.spread[lo:hi],
+                        self.size[lo:hi])
 
 
 def trading_days(start: str = START, end: str = END) -> list[date]:
@@ -121,6 +131,34 @@ def _opening_drive(rng: np.random.Generator, inc: np.ndarray, days: list[date], 
         left[active] -= 1
 
 
+def _quotes(symbol: str, days: list[date], spec: dict, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Top of the book at each bar's open: spread in ticks and displayed size in contracts.
+
+    Usually one tick wide; wider and thinner in the first ten minutes, a little wider in the
+    last ten, and on MCL much wider and thinner in the five minutes after the Wednesday
+    09:30 CT inventory report. Drawn from their own random stream, so prices don't change.
+    """
+    q = spec["quotes"]
+    rng = np.random.default_rng([seed, SYMBOLS.index(symbol) if symbol in SYMBOLS else 99, 1])
+    n = len(days)
+    minute = np.arange(SESSION_BARS)
+    wide = np.full((n, SESSION_BARS), q["wide"])
+    thin = np.ones((n, SESSION_BARS))
+    wide[:, minute < 10] *= 4.0
+    thin[:, minute < 10] = 0.5
+    wide[:, minute >= SESSION_BARS - 10] *= 1.5
+    if q.get("report"):
+        wed = np.array([d.weekday() == 2 for d in days])
+        sl = (minute >= 60) & (minute < 65)
+        wide[np.ix_(wed, sl)] = q["report"]
+        thin[np.ix_(wed, sl)] = 0.35
+    u = rng.random((n, SESSION_BARS))
+    spread = 1 + (u < wide).astype(np.int32) + (u < wide * wide).astype(np.int32)
+    size = np.exp(rng.normal(np.log(q["size"]), 0.5, (n, SESSION_BARS))) * thin
+    size = np.maximum(np.round(size), q["floor"]).astype(np.int32)
+    return spread.astype(np.int32), size
+
+
 def generate(symbol: str, start: str = START, end: str = END, seed: int = SEED,
              world: dict | None = None) -> BarArray:
     spec = (world or WORLD)[symbol]
@@ -167,7 +205,8 @@ def generate(symbol: str, start: str = START, end: str = END, seed: int = SEED,
     def px(a):
         return np.round(a.ravel() * tick, 10)
 
-    return BarArray(symbol, ts, px(opens), px(highs), px(lows), px(closes), vol)
+    spread, size = _quotes(symbol, days, spec, seed)
+    return BarArray(symbol, ts, px(opens), px(highs), px(lows), px(closes), vol, spread.ravel(), size.ravel())
 
 
 def write_all(out_dir: Path = DATA_DIR / "bars", start: str = START, end: str = END,
@@ -178,7 +217,7 @@ def write_all(out_dir: Path = DATA_DIR / "bars", start: str = START, end: str = 
     for sym in SYMBOLS:
         b = generate(sym, start, end, seed)
         np.savez_compressed(out_dir / f"{sym}.npz", ts=b.ts, open=b.open, high=b.high, low=b.low,
-                            close=b.close, volume=b.volume)
+                            close=b.close, volume=b.volume, spread=b.spread, size=b.size)
         counts[sym] = len(b)
     return counts
 
@@ -188,4 +227,4 @@ def load(symbol: str, data_dir: Path = DATA_DIR / "bars") -> BarArray:
     if not path.exists():
         raise FileNotFoundError(f"{path} is missing: run `tradebot seed` first")
     z = np.load(path)
-    return BarArray(symbol, z["ts"], z["open"], z["high"], z["low"], z["close"], z["volume"])
+    return BarArray(symbol, z["ts"], z["open"], z["high"], z["low"], z["close"], z["volume"], z["spread"], z["size"])

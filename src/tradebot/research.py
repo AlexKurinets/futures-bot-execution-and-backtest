@@ -56,7 +56,7 @@ def _run_combo(args) -> tuple[str, dict, list]:
     cfg = load_config(Path(config_dir) if config_dir else None)
     bot = cfg.bots[bot_name].with_params(params)
     bars = synthetic.load(bot.contract, Path(data_dir)).between(start, end)
-    res = run(bot, cfg.inst(bot.contract), bars)
+    res = run(bot, cfg.inst(bot.contract), bars, costs=cfg.costs)
     return bot_name, params, res.trades
 
 
@@ -68,8 +68,9 @@ def _pool_map(fn, jobs, workers):
 
 
 def params_hash(cfg: Config, params: dict) -> str:
-    costs = {s: {"commission": i.commission, "slippage_ticks": i.slippage_ticks, "collar_ticks": i.collar_ticks}
-             for s, i in sorted(cfg.instruments.items())}
+    costs = {"instruments": {s: {"commission": i.commission, "collar_ticks": i.collar_ticks}
+                             for s, i in sorted(cfg.instruments.items())},
+             "model": cfg.costs.as_dict()}
     h = cfg.holdout
     blob = json.dumps({"params": params, "costs": costs,
                        "windows": [h.train_start, h.train_end, h.final_start, h.final_end]},
@@ -225,18 +226,20 @@ def report_markdown(cfg: Config, frozen: dict, result: dict) -> str:
         f"{h.train_start} to {h.train_end}; the final period {h.final_start} to {h.final_end} was run once with "
         "them and recorded in `research/holdout-ledger.jsonl`. Synthetic data from `tradebot seed`.",
         "",
-        "Edge is ticks per contract per trade before slippage and commission. Net is USD per trade after both, "
-        "for the bot's full size. t is the mean net per trade over its standard error.",
+        "Edge is ticks per contract per trade before trading costs. Cost per side is the spread, delay and size "
+        "cost the backtest charged each fill on average, in ticks (config/costs.yaml). Net is USD per trade after "
+        "those costs and commission, for the bot's full size. t is the mean net per trade over its standard error.",
         "",
         "| Bot | Contract | Frozen parameters | Training net/trade | Final trades | Final edge (ticks) | "
-        "Final net/trade | Final net | t | Suggested |",
-        "|---|---|---|---:|---:|---:|---:|---:|---:|---|",
+        "Cost per side (ticks) | Final net/trade | Final net | t | Suggested |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for name, r in result["bots"].items():
         p = ", ".join(f"{k}={v}" for k, v in sorted(r["params"].items()))
         f, t = r["final"], r["train"]
+        cost = (f["edge_ticks_per_trade"] - f["gross_ticks_per_trade"]) / 2
         lines.append(f"| {name} | {r['contract']} | {p} | {_money(t['net_usd_per_trade'])} | {f['trades']} | "
-                     f"{f['edge_ticks_per_trade']:.2f} | {_money(f['net_usd_per_trade'])} | "
+                     f"{f['edge_ticks_per_trade']:.2f} | {cost:.2f} | {_money(f['net_usd_per_trade'])} | "
                      f"{_money(f['net_usd_total'])} | {f['t_stat']:.2f} | {r['suggested']} |")
     kept = sum(r["suggested"] == "Kept" for r in result["bots"].values())
     half = sum(r["suggested"] == "Half size" for r in result["bots"].values())

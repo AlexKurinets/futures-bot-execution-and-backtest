@@ -18,7 +18,7 @@ class Harness:
         self.cfg = cfg
         self.sim = sim or SimBroker(cfg.instruments)
         self.svc = ExecutionService(cfg, self.sim)
-        self.minute = 0
+        self.minute = 30                     # past the opening ten minutes, where costs are higher
         self.day = DAY
 
     def bars(self, prices):
@@ -56,7 +56,8 @@ def test_target_becomes_a_tagged_bracket_resting_at_the_broker(cfg):
     h.step({"MES": 5001.0})
     assert h.svc.state["index_trend"].tracker.position == 2
     kinds = {o.ref.split("|")[2]: (o.kind, o.active, o.price) for o in h.sim.open_orders()}
-    assert kinds == {"stop": ("stp", True, 5001.25 - 24 * 0.25), "tp": ("lmt", True, 5001.25 + 72 * 0.25)}
+    # filled at 5001.225 (0.9 ticks of cost); the stop and target sit on the tick grid from there
+    assert kinds == {"stop": ("stp", True, 4995.25), "tp": ("lmt", True, 5019.25)}
 
 
 def test_nightly_restart_legacy_bot_doubles_the_position(cfg):

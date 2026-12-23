@@ -18,8 +18,10 @@ def test_hash_covers_params_costs_and_windows(cfg):
     h = research.params_hash(cfg, p)
     assert h == research.params_hash(cfg, json.loads(json.dumps(p)))
     assert h != research.params_hash(cfg, {"index_trend": {"fast": 30, "slow": 60}})
-    mes = dataclasses.replace(cfg.inst("MES"), slippage_ticks=2)
+    mes = dataclasses.replace(cfg.inst("MES"), commission=0.70)
     assert h != research.params_hash(dataclasses.replace(cfg, instruments={**cfg.instruments, "MES": mes}), p)
+    delay = {**cfg.costs.delay, "MCL": {**cfg.costs.delay["MCL"], "report": 9.0}}
+    assert h != research.params_hash(dataclasses.replace(cfg, costs=dataclasses.replace(cfg.costs, delay=delay)), p)
 
 
 @pytest.mark.parametrize("train,final,label", [

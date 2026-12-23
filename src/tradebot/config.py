@@ -8,6 +8,8 @@ from pathlib import Path
 
 import yaml
 
+from .costs import CostModel, load_costs
+
 ROOT = Path(os.environ.get("TRADEBOT_ROOT", Path(__file__).resolve().parents[2]))
 CONFIG_DIR = Path(os.environ.get("TRADEBOT_CONFIG", ROOT / "config"))
 DATA_DIR = Path(os.environ.get("TRADEBOT_DATA", ROOT / "data"))
@@ -21,7 +23,6 @@ class Instrument:
     tick_size: float
     tick_value: float
     commission: float
-    slippage_ticks: int
     collar_ticks: int
 
     @property
@@ -91,6 +92,7 @@ class Config:
     account: Account
     risk: RiskSettings
     holdout: Holdout
+    costs: CostModel
 
     def bot(self, name: str) -> Bot:
         return self.bots[name]
@@ -126,7 +128,12 @@ def load_config(config_dir: Path | None = None, frozen: Path | None = None) -> C
         account=Account(**raw["account"]),
         risk=RiskSettings(**raw["risk"]),
         holdout=Holdout(**raw["holdout"]),
+        costs=load_costs(cdir / "costs.yaml"),
     )
+
+
+def default_costs() -> CostModel:
+    return load_costs(CONFIG_DIR / "costs.yaml")
 
 
 def frozen_path() -> Path:

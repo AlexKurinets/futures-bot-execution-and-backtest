@@ -51,10 +51,7 @@ def test_size_above_cap_is_refused(tmp_path):
         load_config(tmp_path)
 
 
-def test_cost_model_matches_the_production_figures(cfg):
-    # one tick a side on the index micros, two on crude; collars at 20 ticks
-    assert cfg.inst("MES").slippage_ticks == cfg.inst("MNQ").slippage_ticks == 1
-    assert cfg.inst("MCL").slippage_ticks == 2
+def test_limits_match_the_production_settings(cfg):
     assert {i.collar_ticks for i in cfg.instruments.values()} == {20}
     assert cfg.risk.reconcile_seconds == 60 and cfg.risk.order_rate_per_minute == 5
     assert cfg.risk.stale_data_seconds == 5 and cfg.risk.disconnect_alert_seconds == 30

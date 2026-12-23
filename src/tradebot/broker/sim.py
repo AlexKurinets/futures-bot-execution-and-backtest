@@ -19,13 +19,15 @@ from __future__ import annotations
 from ..bars import Bar
 from ..book import OrderBook
 from ..config import Instrument
+from ..costs import CostModel
 from .base import BrokerDisconnected, BrokerOrder, Execution, OrderRequest, PositionSnapshot, Quote
 
 
 class SimBroker:
-    def __init__(self, instruments: dict[str, Instrument], position_lag: bool = True):
+    def __init__(self, instruments: dict[str, Instrument], costs: CostModel | None = None,
+                 position_lag: bool = True):
         self.instruments = instruments
-        self.book = OrderBook(instruments)
+        self.book = OrderBook(instruments, costs)
         self.position_lag = position_lag
         self.step_no = 0
         self.now = 0

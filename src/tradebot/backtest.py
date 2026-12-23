@@ -2,7 +2,8 @@
 
 It imports the same strategy classes the execution service runs, plans orders with the
 same ``plan_orders`` and fills them with the same order book the simulated broker uses:
-next bar's open plus slippage, collared, brackets resting from the fill, real commissions.
+the next bar's open plus half the quoted spread, a delay by time of day and a size cost,
+collared, brackets resting from the fill, real commissions.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from dataclasses import dataclass, field
 from .bars import Bar
 from .book import OrderBook
 from .config import Bot, Instrument
+from .costs import CostModel
 from .orders import PositionTracker, Target, Trade, plan_orders
 from .strategies import Strategy, build
 from .tags import CHILD_LEGS, parse_ref
@@ -68,9 +70,10 @@ class BacktestResult:
                       if (start_ts is None or t.entry_ts >= start_ts) and (end_ts is None or t.entry_ts < end_ts)])
 
 
-def run(bot: Bot, inst: Instrument, bars, strategy: Strategy | None = None) -> BacktestResult:
+def run(bot: Bot, inst: Instrument, bars, strategy: Strategy | None = None,
+        costs: CostModel | None = None) -> BacktestResult:
     strategy = strategy or build(bot, inst)
-    book = OrderBook({inst.symbol: inst})
+    book = OrderBook({inst.symbol: inst}, costs)
     trk = PositionTracker(bot.name, inst)
     res = BacktestResult(bot.name)
     parents: dict[str, int] = {}
@@ -109,6 +112,3 @@ def run(bot: Bot, inst: Instrument, bars, strategy: Strategy | None = None) -> B
     res.trades = trk.trades
     return res
 
-
-def run_bars(bot: Bot, inst: Instrument, bars: list[Bar]) -> BacktestResult:
-    return run(bot, inst, bars)

@@ -1,7 +1,11 @@
 """Small builders for hand-made bars and scenarios."""
 from tradebot.bars import SESSION_OPEN, Bar, parse_day
 
-DAY = parse_day("2025-03-04")
+DAY = parse_day("2025-03-04")          # a Tuesday
+
+
+def parse_wed() -> int:
+    return parse_day("2025-03-05")
 
 
 def ts(minute: int, day: int = DAY) -> int:

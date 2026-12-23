@@ -1,12 +1,14 @@
 """Working orders and the fill model, shared by the backtester and the simulated broker.
 
-Fill rules (per side, ``slip`` = the contract's slippage in ticks):
+Fill rules. ``cost`` is the per-side cost from costs.py for that contract, minute, quote and
+order size: half the quoted spread, a delay by time of day, and a size cost past the
+displayed size. Fill prices are expected-cost prices, so they can sit between ticks.
 
 * Entries and exits are sent as limits ``collar_ticks`` through the last trade. On the
-  first bar after submission they fill at that bar's open plus slip, unless that is beyond
+  first bar after submission they fill at that bar's open plus cost, unless that is beyond
   the collar; then they fill at the collar price if the bar trades there, or keep resting.
-* A protective stop that was already resting fills at the open minus slip if the bar
-  gaps through it, otherwise at the stop minus slip when the bar trades through it.
+* A protective stop that was already resting fills at the open minus cost if the bar
+  gaps through it, otherwise at the stop minus cost when the bar trades through it.
 * A profit target fills at the open if the bar opens beyond it, otherwise at its price
   only if the bar trades at least one tick through it (touching is not a fill).
 * Stops and targets are children of the entry. They are created with the entry, become
@@ -19,7 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .bars import Bar
-from .config import Instrument
+from .config import Instrument, default_costs
+from .costs import CostModel
 from .tags import child_ref
 
 EPS = 1e-9
@@ -58,38 +61,43 @@ class Fill:
     slip_ticks: float = 0.0     # cost against the bar's open (or the stop price), per contract
 
 
+def _px(x: float) -> float:
+    return round(x, 8)
+
+
 def _slip(side: int, px: float, ref: float, inst: Instrument) -> float:
     return round((px - ref) * side / inst.tick_size, 6)
 
 
-def market_fill(side: int, limit: float, bar: Bar, inst: Instrument) -> float | None:
-    px = bar.open + side * inst.slippage_ticks * inst.tick_size
+def market_fill(side: int, limit: float, bar: Bar, inst: Instrument, cost_ticks: float) -> float | None:
+    px = bar.open + side * cost_ticks * inst.tick_size
     if side > 0:
         if px <= limit + EPS:
-            return inst.round_price(px)
+            return _px(px)
         if bar.low <= limit + EPS:
             return inst.round_price(limit)
     else:
         if px >= limit - EPS:
-            return inst.round_price(px)
+            return _px(px)
         if bar.high >= limit - EPS:
             return inst.round_price(limit)
     return None
 
 
-def stop_fill(side: int, stop: float, bar: Bar, inst: Instrument, gap_allowed: bool) -> float | None:
+def stop_fill(side: int, stop: float, bar: Bar, inst: Instrument, gap_allowed: bool,
+              cost_ticks: float) -> float | None:
     """``side`` is the stop order's side: -1 sells (protects a long), +1 buys."""
-    slip = inst.slippage_ticks * inst.tick_size
+    cost = cost_ticks * inst.tick_size
     if side < 0:
         if gap_allowed and bar.open <= stop + EPS:
-            return inst.round_price(bar.open - slip)
+            return _px(bar.open - cost)
         if bar.low <= stop + EPS:
-            return inst.round_price(stop - slip)
+            return _px(stop - cost)
     else:
         if gap_allowed and bar.open >= stop - EPS:
-            return inst.round_price(bar.open + slip)
+            return _px(bar.open + cost)
         if bar.high >= stop - EPS:
-            return inst.round_price(stop + slip)
+            return _px(stop + cost)
     return None
 
 
@@ -108,8 +116,9 @@ def limit_fill(side: int, limit: float, bar: Bar, inst: Instrument, gap_allowed:
 
 
 class OrderBook:
-    def __init__(self, instruments: dict[str, Instrument], first_id: int = 1):
+    def __init__(self, instruments: dict[str, Instrument], costs: CostModel | None = None, first_id: int = 1):
         self.instruments = instruments
+        self.costs = costs or default_costs()
         self.orders: dict[int, Order] = {}
         self._next = first_id
 
@@ -164,7 +173,8 @@ class OrderBook:
         for o in mine:
             if o.kind != "mkt":
                 continue
-            px = market_fill(o.side, o.price, bar, inst)
+            cost = self.costs.per_side_ticks(bar.symbol, bar.ts, bar.spread, bar.size, o.qty)
+            px = market_fill(o.side, o.price, bar, inst, cost)
             if px is None:
                 continue
             del self.orders[o.order_id]
@@ -185,8 +195,11 @@ class OrderBook:
             kids = sorted(groups[pid], key=lambda c: 0 if c.kind == "stp" else 1)
             for c in kids:
                 gap = c.order_id not in activated
-                fn = stop_fill if c.kind == "stp" else limit_fill
-                px = fn(c.side, c.price, bar, inst, gap)
+                if c.kind == "stp":
+                    cost = self.costs.per_side_ticks(bar.symbol, bar.ts, bar.spread, bar.size, c.qty)
+                    px = stop_fill(c.side, c.price, bar, inst, gap, cost)
+                else:
+                    px = limit_fill(c.side, c.price, bar, inst, gap)
                 if px is None:
                     continue
                 slip = 0.0

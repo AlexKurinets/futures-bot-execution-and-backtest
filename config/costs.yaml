@@ -1,0 +1,24 @@
+# Per-side cost model for market orders and triggered stops. Profit targets rest at the
+# broker, fill only when price trades through them and pay no spread or delay.
+#
+#   cost (ticks) = half the quoted spread in the minute the order fills
+#                + delay_ticks for the contract and time bucket: the move between the signal
+#                  and the fill, measured in production from the firm's own fills
+#                + a size cost if the order is bigger than the displayed size at the best price
+#   plus the commission per contract per side in instruments.yaml.
+#
+# Buckets are matched in order; minutes are session minutes (0 is 08:30 Chicago, the open).
+buckets:
+  - {name: report, symbols: [MCL], weekdays: [2], minutes: [60, 65]}   # Wednesday 09:30 CT inventory report
+  - {name: open, minutes: [0, 10]}
+  - {name: close, minutes: [380, 390]}
+
+delay_ticks:
+  MES: {normal: 0.4, open: 1.0, close: 0.8}
+  MNQ: {normal: 0.5, open: 1.2, close: 0.8}
+  MGC: {normal: 0.5, open: 1.2, close: 0.8}
+  MCL: {normal: 1.4, open: 2.0, close: 1.6, report: 2.6}
+
+# Beyond the displayed size, the rest of the order fills one level further out for each
+# further displayed size's worth; the size cost is the average extra ticks over the order.
+level_ticks: 1

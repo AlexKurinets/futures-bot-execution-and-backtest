@@ -50,7 +50,7 @@ def session_bars(cfg: Config, day: str, data_dir=DATA_DIR / "bars") -> list[list
 
 class SimState:
     def __init__(self, cfg: Config, minutes: list[list[Bar]]):
-        self.sim = SimBroker(cfg.instruments)
+        self.sim = SimBroker(cfg.instruments, cfg.costs)
         self.minutes = minutes
         self.emitted: list[Bar] = []
         self.lock = threading.Lock()

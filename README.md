@@ -1,6 +1,6 @@
 # Futures bot execution and backtest
 
-An execution service, a risk layer and a backtester for a set of CME micro futures bots. Python strategies and TradingView Pine strategies publish target positions; one execution service per account turns them into tagged, collared bracket orders, reads its fills and open orders back from the broker after every reconnect, reconciles positions with the broker every 60 seconds and enforces every risk limit in one place. The backtester runs the same strategy code with next-bar fills, measured slippage and real commissions, and parameters are frozen and hashed before a final 12 months is run once.
+An execution service, a risk layer and a backtester for a set of CME micro futures bots. Python strategies and TradingView Pine strategies publish target positions; one execution service per account turns them into tagged, collared bracket orders, reads its fills and open orders back from the broker after every reconnect, reconciles positions with the broker every 60 seconds and enforces every risk limit in one place. The backtester runs the same strategy code, charges every market and stop fill half the quoted spread, a delay by contract and time of day and a size cost past the displayed size, plus commissions, and parameters are frozen and hashed before a final 12 months is run once.
 
 This is a reference implementation of the architecture behind a platform I built for a small proprietary trading firm, two partners trading their own capital through seven bots on CME micro index, gold and crude futures. The production build is under NDA, so a few integrations are abstracted behind adapters: the Interactive Brokers connection (ib_async over IB Gateway) is replaced by a simulated gateway behind the same broker interface, and Telegram alerts by a notifications table. It runs on synthetic data, and every company, place, person, phone number and figure in it is made up.
 
@@ -20,7 +20,7 @@ flowchart LR
   SEND --> GW["broker adapter<br/>broker/ (simulated gateway)"]
   GW -->|executions, open orders, positions| EX
   EX --> PG[("Postgres event log")]
-  BARS["1-minute bars<br/>synthetic.py"] --> BT["backtester<br/>same strategies, same plan_orders,<br/>same fill model (book.py)"]
+  BARS["1-minute bars with spread<br/>and displayed size<br/>synthetic.py"] --> BT["backtester<br/>same strategies, same plan_orders,<br/>same fill and cost model"]
   BT --> WF["walk-forward, freeze and hash<br/>research.py"] --> HO["final 12 months, run once"]
 ```
 
@@ -52,27 +52,29 @@ Three services run in Docker Compose next to Postgres: the simulated gateway (`a
 
 **TradingView alerts are targets too.** The Pine scripts in `pine/` send one alert per bar close when the target changes, as JSON with a secret, an alert ID and `bar_close` from `barstate.isconfirmed`. The gateway refuses a wrong secret (401), an intrabar alert (422) or the wrong contract (422), and answers a repeated alert ID with `duplicate` without placing anything. One of the original Pine strategies alerted intrabar while TradingView's tester judged it on bar close, which is why the flag exists.
 
-**The backtester is the live code.** `src/tradebot/backtest.py` imports the same strategy classes, calls the same `plan_orders` and fills against the same order book as the simulated gateway: the next bar's open plus slippage (one tick a side on the index micros and gold, two on crude), collared, stops with slippage, profit targets only when the bar trades a tick through them, the stop first when a bar reaches both, and commission on every contract. `tests/test_parity_and_replay.py` runs a week of bars for all seven bots through the backtester and through the live loop and execution service against the simulated gateway and requires the same orders on the same bars.
+**The backtester is the live code.** `src/tradebot/backtest.py` imports the same strategy classes, calls the same `plan_orders` and fills against the same order book as the simulated gateway (`src/tradebot/book.py`): entries and exits at the next bar's open, collared; stops when the bar trades through them, or at the open if it gaps; profit targets only when the bar trades a tick through them, and the stop first when a bar reaches both. `tests/test_parity_and_replay.py` runs a week of bars for all seven bots through the backtester and through the live loop and execution service against the simulated gateway and requires the same orders on the same bars.
+
+**Costs depend on the quote, the time of day and the order size.** Every market fill and triggered stop pays, per contract and per side (`src/tradebot/costs.py`, `config/costs.yaml`): half the spread quoted in that minute; a delay cost for the move between the signal and the fill, by contract and time bucket (the first and last ten minutes, and on crude the five minutes after the Wednesday 09:30 CT inventory report); and a size cost when the order is bigger than the size displayed at the best price, walking one level per displayed size. Commissions come on top; profit targets rest at the broker and pay none. In production the delay figures were measured from the firm's own fills. On the synthetic quotes the model charges about 0.9 ticks a side on the index micros, 1.0 on gold, 1.9 on crude and 3 to 4 on crude around the report. A fill price is an expected-cost price, so it can sit between ticks. A full depth-of-book replay isn't here on purpose: at one to four micros no order outgrows the displayed size (`tests/test_costs.py` checks it on the synthetic quotes), so walking ten levels would return the same costs. For larger size or resting limit orders, depth and queue position would matter and the size term would no longer be enough.
 
 **Parameters are frozen before the final 12 months is run once.** `tradebot walkforward` (`src/tradebot/research.py`) runs every grid point over 2023 and 2024 only, picks the highest total net P&L with at least 100 trades, reports an anchored quarterly walk-forward inside 2024 as a check on the procedure, and writes `research/frozen-params.json` with a SHA-256 of the parameters, the cost model and the date windows. `tradebot holdout` runs 2025 with them. The first run is recorded in `research/holdout-ledger.jsonl`; a later run with the same hash must reproduce it exactly, and one with a different hash is refused. CI reruns both and fails if either result changes.
 
-**Synthetic markets with known answers.** `src/tradebot/synthetic.py` builds each contract from parts whose effect is known: noise with daily and intraday volatility, a slowly mean-reverting drift that rewards trend following and punishes fading (quiet on MES before 16:30 UTC), an MES opening drive after the first break of the 30-minute range that appears on 60% of days in 2023-24 and 10% in 2025, and a fast crude drift worth about two ticks a trade. `tests/test_backtest.py` plants an edge of known size in random-walk prices and checks the backtester reports that edge before costs, that edge minus costs after, and nothing when none is planted.
+**Synthetic markets with known answers.** `src/tradebot/synthetic.py` builds each contract from parts whose effect is known: noise with daily and intraday volatility, a slowly mean-reverting drift that rewards trend following and punishes fading (quiet on MES before 16:30 UTC), an MES opening drive after the first break of the 30-minute range that appears on 60% of days in 2023-24 and 10% in 2025, and a fast crude drift worth about two ticks a trade. Each bar carries the top of the book when it opens: usually a one-tick spread, wider and thinner in the first ten minutes, a little wider in the last ten, and on crude much wider and thinner after the Wednesday report. `tests/test_backtest.py` plants an edge of known size in random-walk prices and checks the backtester reports that edge before costs, that edge minus costs after, and nothing when none is planted.
 
 ## Results on synthetic data
 
-From `reports/final-12-months.md`, the frozen parameters run once over 2025. Edge is ticks per contract per trade before slippage and commission; net is per trade after both, at the bot's full size.
+From `reports/final-12-months.md`, the frozen parameters run once over 2025. Edge is ticks per contract per trade before costs; cost per side is what the cost model charged each fill on average; net is per trade after costs and commission, at the bot's full size.
 
-| Bot | Contract | Frozen parameters | Training net/trade | 2025 trades | 2025 edge (ticks) | 2025 net/trade | t | Suggested |
-|---|---|---|---:|---:|---:|---:|---:|---|
-| index_trend | MES | fast 20, slow 60 | $12.65 | 1,064 | 6.02 | $7.97 | 3.00 | Kept |
-| index_opening_range | MES | range 30 min, stop 32 ticks | $28.52 | 252 | 5.77 | $7.09 | 1.24 | Half size |
-| index_mean_reversion | MNQ | lookback 60, entry z 2.5 | -$4.84 | 806 | -5.80 | -$4.95 | -7.15 | Switched off |
-| gold_breakout | MGC | channel 60, stop 30 ticks | $5.55 | 758 | 10.62 | $7.19 | 4.23 | Kept |
-| crude_intraday | MCL | lookback 3, threshold 10 ticks | -$3.69 | 5,106 | 2.19 | -$3.34 | -16.76 | Switched off |
-| pine_trend | MNQ | length 80, ATR multiple 1.0 | $15.93 | 1,508 | 8.99 | $9.47 | 2.10 | Kept |
-| pine_reversal | MES | length 21, oversold 25 | -$11.09 | 239 | -6.92 | -$12.30 | -8.27 | Switched off |
+| Bot | Contract | Frozen parameters | Training net/trade | 2025 trades | 2025 edge (ticks) | Cost per side (ticks) | 2025 net/trade | t | Suggested |
+|---|---|---|---:|---:|---:|---:|---:|---:|---|
+| index_trend | MES | fast 20, slow 60 | $12.89 | 1,064 | 6.02 | 0.87 | $8.21 | 3.09 | Kept |
+| index_opening_range | MES | range 30 min, stop 32 ticks | $28.95 | 252 | 5.77 | 0.88 | $7.51 | 1.32 | Half size |
+| index_mean_reversion | MNQ | lookback 60, entry z 2.5 | -$4.89 | 806 | -5.77 | 0.85 | -$4.97 | -7.18 | Switched off |
+| gold_breakout | MGC | channel 60, stop 30 ticks | $5.29 | 758 | 10.36 | 1.00 | $6.71 | 3.95 | Kept |
+| crude_intraday | MCL | lookback 3, threshold 10 ticks | -$3.67 | 5,106 | 2.19 | 1.94 | -$3.32 | -16.65 | Switched off |
+| pine_trend | MNQ | length 80, ATR multiple 1.0 | $15.56 | 1,508 | 8.86 | 0.94 | $8.99 | 1.99 | Kept |
+| pine_reversal | MES | length 21, oversold 25 | -$10.93 | 239 | -6.92 | 0.90 | -$12.14 | -8.17 | Switched off |
 
-The rule: switched off if 2025 lost money after costs, half size if it made money but under half its training profit per trade, kept otherwise; it is a suggestion for whoever owns the capital. The synthetic markets were built so these outcomes are the known answer: the opening-range bot loses most of its edge when the opening drive fades, and the crude bot's two ticks of edge don't cover four ticks of round-trip slippage. They are not production figures.
+The rule: switched off if 2025 lost money after costs, half size if it made money but under half its training profit per trade, kept otherwise; it is a suggestion for whoever owns the capital. The synthetic markets were built so these outcomes are the known answer: the opening-range bot loses most of its edge when the opening drive fades, and the crude bot's 2.19 ticks of edge before costs don't cover 1.94 ticks of cost on each side. They are not production figures.
 
 ## Running it
 
@@ -125,7 +127,7 @@ tradebot holdout                                  # reproduces the recorded run,
 ## Tests
 
 ```bash
-tradebot seed && pytest -q                        # 153 tests; the 3 Postgres tests need TEST_DATABASE_URL
+tradebot seed && pytest -q                        # 167 tests; the 3 Postgres tests need TEST_DATABASE_URL
 bash scripts/smoke.sh                             # the whole Compose stack, end to end
 ```
 
@@ -135,19 +137,21 @@ CI runs the suite against Postgres 16, reruns the final period, the walk-forward
 - `test_execution.py`: the service against the simulated gateway, minute by minute: brackets resting at the broker, the nightly restart and the lost acknowledgement (with the legacy bot doubling its position in both), loss limits, the kill switch, stale data, the order-rate limit, reconciliation with fills in flight, a trade placed by hand, a stop that fills during a restart, and a restarted service rebuilding its state from the broker.
 - `test_parity_and_replay.py`: the parity test, plus 30 recorded sessions (12 with disconnects, 3 with a trade placed by hand) replayed through a fresh service, which must send the same orders, none twice. `tradebot record-sessions` rebuilds them in `tests/fixtures/sessions`.
 - `test_backtest.py`: exact costs on a hand-made series, the planted-edge test, no trade across the close.
-- `test_fill_model.py`, `test_orders.py`: the fill rules and target-to-order planning.
+- `test_fill_model.py`, `test_costs.py`, `test_orders.py`: the fill rules, the cost model (buckets, the size walk, the averages, the bots' sizes against the displayed size) and target-to-order planning.
 - `test_research.py`: the hash, the label rule, the run-once ledger, the walk-forward fold logic, and that the committed parameters, ledger and report agree.
 - `test_webhook.py`, `test_services.py`, `test_postgres.py`: the webhook gateway, the gateway over HTTP, the execution process and its API, the Postgres event log.
 
 ## Layout
 
 ```
-config/            instruments.yaml (contract specs, costs), bots.yaml (bots, limits, grids, windows)
+config/            instruments.yaml (contract specs, commissions), costs.yaml (the cost model),
+                   bots.yaml (bots, limits, grids, windows)
 pine/              the two TradingView strategies
 src/tradebot/
   strategies/      the seven rules and their base class
   orders.py        targets, plan_orders, position tracking
   book.py          working orders and the fill model
+  costs.py         spread, delay and size costs
   tags.py          order references
   risk.py          pre-trade checks and loss limits
   execution.py     the execution service
@@ -170,6 +174,7 @@ scripts/           smoke.sh, step.py
 - The Interactive Brokers adapter. `src/tradebot/broker/base.py` lists the ib_async calls each method maps to; the simulated gateway implements the same interface, including restarts, lost acknowledgements and lagging position reports.
 - The Grafana board, Telegram delivery and the daily reconciliation against the broker's statement. Alerts stop at the `notifications` table.
 - Real market data, contract rolls, holidays and daylight saving. All four contracts share one synthetic 390-minute session.
+- Depth beyond the best price and anything inside the minute. Spread and displayed size are one snapshot per bar, so the cost model can't see the book thin out within a minute.
 - Partial fills in the simulator, and overnight positions: every bot is intraday.
 - The production strategies. The seven rules here are textbook rules chosen to exercise the execution path; their results above come from markets built to give them.
 - Five of the seven runbooks. The Pine scripts aren't run here; their Python ports are what the tests exercise.
