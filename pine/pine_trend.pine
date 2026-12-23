@@ -1,0 +1,81 @@
+//@version=6
+// pine_trend: hold the side of the close against EMA(length) +/- atrMult * ATR(14).
+//
+// Runs on a 1-minute MNQ chart, regular session only. Indicators restart at the first bar
+// of each session and the strategy goes flat for the last flatBars bars, the same as the
+// Python port the backtester and the parity test run (PineTrend in
+// src/tradebot/strategies/rules.py).
+//
+// Alerts: create one alert on this script with "Any alert() function call" and the
+// webhook URL of the gateway (/tradingview/alert). Each alert is a target position, not an
+// order, and fires once per bar close. The message carries bar_close from
+// barstate.isconfirmed, so an alert that somehow fired intrabar is refused by the gateway.
+strategy("pine_trend", overlay = true, calc_on_every_tick = false, pyramiding = 0,
+         default_qty_type = strategy.fixed, default_qty_value = 4)
+
+length   = input.int(80, "EMA length", minval = 2)
+atrMult  = input.float(1.0, "ATR multiple", minval = 0.0, step = 0.5)
+flatBars = input.int(5, "Flat for the last N bars of the session", minval = 1)
+secret   = input.string("", "Webhook secret (TV_WEBHOOK_SECRET)")
+contract = input.string("MNQ", "Contract code sent to the gateway")
+
+var float ema       = na
+var int   emaN      = 0
+var float atrSum    = 0.0
+var float atr       = na
+var int   atrN      = 0
+var float prevClose = na
+var int   held      = 0
+var int   barNo     = -1
+var int   lastSide  = 0
+
+if session.isfirstbar_regular
+    ema       := na
+    emaN      := 0
+    atrSum    := 0.0
+    atr       := na
+    atrN      := 0
+    prevClose := na
+    held      := 0
+    barNo     := -1
+barNo += 1
+
+tr = na(prevClose) ? high - low : math.max(high - low, math.abs(high - prevClose), math.abs(low - prevClose))
+prevClose := close
+atrN += 1
+if atrN <= 14
+    atrSum += tr
+    if atrN == 14
+        atr := atrSum / 14
+else
+    atr := (atr * 13 + tr) / 14
+ema := na(ema) ? close : ema + 2.0 / (length + 1) * (close - ema)
+emaN += 1
+
+int side = 0
+if barNo >= 390 - flatBars
+    side := 0
+else if emaN >= length and not na(atr)
+    band = atrMult * atr
+    if close > ema + band
+        held := 1
+    else if close < ema - band
+        held := -1
+    side := held
+
+alertMessage(int target) =>
+    '{"secret":"' + secret + '","alert_id":"pine_trend-' + str.tostring(time) + '-' + str.tostring(target) +
+     '","strategy":"pine_trend","symbol":"' + contract + '","target":' + str.tostring(target) +
+     ',"bar_time":' + str.tostring(time) + ',"bar_close":' + (barstate.isconfirmed ? "true" : "false") + '}'
+
+if side != lastSide
+    alert(alertMessage(side), alert.freq_once_per_bar_close)
+    if side == 1
+        strategy.entry("long", strategy.long)
+    else if side == -1
+        strategy.entry("short", strategy.short)
+    else
+        strategy.close_all()
+    lastSide := side
+
+plot(ema, "EMA", color = color.new(color.blue, 0))

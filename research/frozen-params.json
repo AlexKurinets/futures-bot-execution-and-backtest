@@ -1,0 +1,588 @@
+{
+  "hash": "37d10fa62004ba29aa9f78f68e31056fcd3cb800e7ddbe03c4ecde25d9f51138",
+  "params": {
+    "crude_intraday": {
+      "lookback": 3,
+      "threshold_ticks": 10
+    },
+    "gold_breakout": {
+      "channel": 60,
+      "stop_ticks": 30
+    },
+    "index_mean_reversion": {
+      "entry_z": 2.5,
+      "lookback": 60
+    },
+    "index_opening_range": {
+      "range_minutes": 30,
+      "stop_ticks": 32
+    },
+    "index_trend": {
+      "fast": 20,
+      "slow": 60
+    },
+    "pine_reversal": {
+      "length": 21,
+      "oversold": 25
+    },
+    "pine_trend": {
+      "atr_mult": 1.0,
+      "length": 80
+    }
+  },
+  "selection": "highest total net P&L over the training span, at least 100 trades",
+  "train": [
+    "2023-01-02",
+    "2024-12-31"
+  ],
+  "train_stats": {
+    "crude_intraday": {
+      "edge_ticks_per_trade": 1.83,
+      "gross_ticks_per_trade": -2.05,
+      "net_usd_per_trade": -3.69,
+      "net_usd_total": -37420.84,
+      "t_stat": -26.06,
+      "trades": 10131,
+      "win_rate": 0.384
+    },
+    "gold_breakout": {
+      "edge_ticks_per_trade": 9.0,
+      "gross_ticks_per_trade": 7.19,
+      "net_usd_per_trade": 5.55,
+      "net_usd_total": 8883.72,
+      "t_stat": 4.86,
+      "trades": 1602,
+      "win_rate": 0.403
+    },
+    "index_mean_reversion": {
+      "edge_ticks_per_trade": -5.59,
+      "gross_ticks_per_trade": -7.2,
+      "net_usd_per_trade": -4.84,
+      "net_usd_total": -7890.7,
+      "t_stat": -9.93,
+      "trades": 1630,
+      "win_rate": 0.42
+    },
+    "index_opening_range": {
+      "edge_ticks_per_trade": 14.29,
+      "gross_ticks_per_trade": 12.4,
+      "net_usd_per_trade": 28.52,
+      "net_usd_total": 14257.5,
+      "t_stat": 6.62,
+      "trades": 500,
+      "win_rate": 0.582
+    },
+    "index_trend": {
+      "edge_ticks_per_trade": 7.88,
+      "gross_ticks_per_trade": 6.05,
+      "net_usd_per_trade": 12.65,
+      "net_usd_total": 25367.6,
+      "t_stat": 6.35,
+      "trades": 2005,
+      "win_rate": 0.407
+    },
+    "pine_reversal": {
+      "edge_ticks_per_trade": -5.99,
+      "gross_ticks_per_trade": -7.88,
+      "net_usd_per_trade": -11.09,
+      "net_usd_total": -5802.27,
+      "t_stat": -10.99,
+      "trades": 523,
+      "win_rate": 0.371
+    },
+    "pine_trend": {
+      "edge_ticks_per_trade": 12.21,
+      "gross_ticks_per_trade": 10.45,
+      "net_usd_per_trade": 15.93,
+      "net_usd_total": 46294.24,
+      "t_stat": 4.81,
+      "trades": 2906,
+      "win_rate": 0.339
+    }
+  },
+  "walk_forward": {
+    "crude_intraday": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": 1.51,
+          "gross_ticks_per_trade": -2.39,
+          "net_usd_per_trade": -4.03,
+          "net_usd_total": -5436.72,
+          "params": {
+            "lookback": 3,
+            "threshold_ticks": 10
+          },
+          "quarter": "Q1",
+          "t_stat": -10.59,
+          "trades": 1348,
+          "win_rate": 0.37
+        },
+        {
+          "edge_ticks_per_trade": 1.55,
+          "gross_ticks_per_trade": -2.34,
+          "net_usd_per_trade": -3.98,
+          "net_usd_total": -4868.08,
+          "params": {
+            "lookback": 3,
+            "threshold_ticks": 10
+          },
+          "quarter": "Q2",
+          "t_stat": -9.88,
+          "trades": 1222,
+          "win_rate": 0.38
+        },
+        {
+          "edge_ticks_per_trade": 1.73,
+          "gross_ticks_per_trade": -2.15,
+          "net_usd_per_trade": -3.79,
+          "net_usd_total": -4795.96,
+          "params": {
+            "lookback": 3,
+            "threshold_ticks": 10
+          },
+          "quarter": "Q3",
+          "t_stat": -9.38,
+          "trades": 1264,
+          "win_rate": 0.373
+        },
+        {
+          "edge_ticks_per_trade": 2.05,
+          "gross_ticks_per_trade": -1.84,
+          "net_usd_per_trade": -3.48,
+          "net_usd_total": -4563.4,
+          "params": {
+            "lookback": 3,
+            "threshold_ticks": 10
+          },
+          "quarter": "Q4",
+          "t_stat": -8.77,
+          "trades": 1310,
+          "win_rate": 0.398
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": 1.71,
+        "gross_ticks_per_trade": -2.18,
+        "net_usd_per_trade": -3.82,
+        "net_usd_total": -19664.16,
+        "t_stat": -19.3,
+        "trades": 5144,
+        "win_rate": 0.38
+      }
+    },
+    "gold_breakout": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": 7.8,
+          "gross_ticks_per_trade": 5.99,
+          "net_usd_per_trade": 4.35,
+          "net_usd_total": 887.44,
+          "params": {
+            "channel": 60,
+            "stop_ticks": 40
+          },
+          "quarter": "Q1",
+          "t_stat": 1.27,
+          "trades": 204,
+          "win_rate": 0.417
+        },
+        {
+          "edge_ticks_per_trade": 16.2,
+          "gross_ticks_per_trade": 14.47,
+          "net_usd_per_trade": 12.83,
+          "net_usd_total": 1693.52,
+          "params": {
+            "channel": 90,
+            "stop_ticks": 30
+          },
+          "quarter": "Q2",
+          "t_stat": 2.88,
+          "trades": 132,
+          "win_rate": 0.439
+        },
+        {
+          "edge_ticks_per_trade": 7.76,
+          "gross_ticks_per_trade": 5.94,
+          "net_usd_per_trade": 4.3,
+          "net_usd_total": 915.68,
+          "params": {
+            "channel": 60,
+            "stop_ticks": 40
+          },
+          "quarter": "Q3",
+          "t_stat": 1.33,
+          "trades": 213,
+          "win_rate": 0.418
+        },
+        {
+          "edge_ticks_per_trade": 7.8,
+          "gross_ticks_per_trade": 5.98,
+          "net_usd_per_trade": 4.34,
+          "net_usd_total": 889.8,
+          "params": {
+            "channel": 60,
+            "stop_ticks": 30
+          },
+          "quarter": "Q4",
+          "t_stat": 1.36,
+          "trades": 205,
+          "win_rate": 0.39
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": 9.26,
+        "gross_ticks_per_trade": 7.46,
+        "net_usd_per_trade": 5.82,
+        "net_usd_total": 4386.44,
+        "t_stat": 3.33,
+        "trades": 754,
+        "win_rate": 0.414
+      }
+    },
+    "index_mean_reversion": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": -2.68,
+          "gross_ticks_per_trade": -4.26,
+          "net_usd_per_trade": -3.37,
+          "net_usd_total": -727.84,
+          "params": {
+            "entry_z": 2.5,
+            "lookback": 60
+          },
+          "quarter": "Q1",
+          "t_stat": -2.5,
+          "trades": 216,
+          "win_rate": 0.454
+        },
+        {
+          "edge_ticks_per_trade": -7.13,
+          "gross_ticks_per_trade": -8.78,
+          "net_usd_per_trade": -5.63,
+          "net_usd_total": -1081.08,
+          "params": {
+            "entry_z": 2.5,
+            "lookback": 60
+          },
+          "quarter": "Q2",
+          "t_stat": -4.02,
+          "trades": 192,
+          "win_rate": 0.411
+        },
+        {
+          "edge_ticks_per_trade": -7.1,
+          "gross_ticks_per_trade": -8.72,
+          "net_usd_per_trade": -5.6,
+          "net_usd_total": -1192.62,
+          "params": {
+            "entry_z": 2.5,
+            "lookback": 60
+          },
+          "quarter": "Q3",
+          "t_stat": -4.13,
+          "trades": 213,
+          "win_rate": 0.399
+        },
+        {
+          "edge_ticks_per_trade": -3.98,
+          "gross_ticks_per_trade": -5.55,
+          "net_usd_per_trade": -4.02,
+          "net_usd_total": -811.48,
+          "params": {
+            "entry_z": 2.5,
+            "lookback": 60
+          },
+          "quarter": "Q4",
+          "t_stat": -2.85,
+          "trades": 202,
+          "win_rate": 0.441
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": -5.18,
+        "gross_ticks_per_trade": -6.79,
+        "net_usd_per_trade": -4.63,
+        "net_usd_total": -3813.02,
+        "t_stat": -6.72,
+        "trades": 823,
+        "win_rate": 0.426
+      }
+    },
+    "index_opening_range": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": 19.42,
+          "gross_ticks_per_trade": 17.54,
+          "net_usd_per_trade": 41.37,
+          "net_usd_total": 2688.8,
+          "params": {
+            "range_minutes": 30,
+            "stop_ticks": 32
+          },
+          "quarter": "Q1",
+          "t_stat": 3.46,
+          "trades": 65,
+          "win_rate": 0.662
+        },
+        {
+          "edge_ticks_per_trade": 12.59,
+          "gross_ticks_per_trade": 10.7,
+          "net_usd_per_trade": 24.27,
+          "net_usd_total": 1528.76,
+          "params": {
+            "range_minutes": 30,
+            "stop_ticks": 32
+          },
+          "quarter": "Q2",
+          "t_stat": 1.89,
+          "trades": 63,
+          "win_rate": 0.54
+        },
+        {
+          "edge_ticks_per_trade": 6.75,
+          "gross_ticks_per_trade": 4.89,
+          "net_usd_per_trade": 9.75,
+          "net_usd_total": 633.8,
+          "params": {
+            "range_minutes": 15,
+            "stop_ticks": 32
+          },
+          "quarter": "Q3",
+          "t_stat": 0.74,
+          "trades": 65,
+          "win_rate": 0.431
+        },
+        {
+          "edge_ticks_per_trade": 18.2,
+          "gross_ticks_per_trade": 16.35,
+          "net_usd_per_trade": 38.39,
+          "net_usd_total": 2533.82,
+          "params": {
+            "range_minutes": 30,
+            "stop_ticks": 32
+          },
+          "quarter": "Q4",
+          "t_stat": 3.18,
+          "trades": 66,
+          "win_rate": 0.591
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": 14.27,
+        "gross_ticks_per_trade": 12.4,
+        "net_usd_per_trade": 28.51,
+        "net_usd_total": 7385.18,
+        "t_stat": 4.54,
+        "trades": 259,
+        "win_rate": 0.556
+      }
+    },
+    "index_trend": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": 9.64,
+          "gross_ticks_per_trade": 7.83,
+          "net_usd_per_trade": 17.09,
+          "net_usd_total": 3383.96,
+          "params": {
+            "fast": 30,
+            "slow": 60
+          },
+          "quarter": "Q1",
+          "t_stat": 2.56,
+          "trades": 198,
+          "win_rate": 0.414
+        },
+        {
+          "edge_ticks_per_trade": 7.24,
+          "gross_ticks_per_trade": 5.41,
+          "net_usd_per_trade": 11.06,
+          "net_usd_total": 2775.02,
+          "params": {
+            "fast": 20,
+            "slow": 60
+          },
+          "quarter": "Q2",
+          "t_stat": 1.94,
+          "trades": 251,
+          "win_rate": 0.378
+        },
+        {
+          "edge_ticks_per_trade": 10.43,
+          "gross_ticks_per_trade": 8.62,
+          "net_usd_per_trade": 19.08,
+          "net_usd_total": 4732.46,
+          "params": {
+            "fast": 20,
+            "slow": 60
+          },
+          "quarter": "Q3",
+          "t_stat": 3.26,
+          "trades": 248,
+          "win_rate": 0.435
+        },
+        {
+          "edge_ticks_per_trade": 6.45,
+          "gross_ticks_per_trade": 4.6,
+          "net_usd_per_trade": 9.03,
+          "net_usd_total": 2347.7,
+          "params": {
+            "fast": 20,
+            "slow": 60
+          },
+          "quarter": "Q4",
+          "t_stat": 1.7,
+          "trades": 260,
+          "win_rate": 0.4
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": 8.35,
+        "gross_ticks_per_trade": 6.53,
+        "net_usd_per_trade": 13.83,
+        "net_usd_total": 13239.14,
+        "t_stat": 4.74,
+        "trades": 957,
+        "win_rate": 0.406
+      }
+    },
+    "pine_reversal": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": -6.9,
+          "gross_ticks_per_trade": -8.84,
+          "net_usd_per_trade": -12.29,
+          "net_usd_total": -761.88,
+          "params": {
+            "length": 21,
+            "oversold": 25
+          },
+          "quarter": "Q1",
+          "t_stat": -4.39,
+          "trades": 62,
+          "win_rate": 0.371
+        },
+        {
+          "edge_ticks_per_trade": -11.14,
+          "gross_ticks_per_trade": -13.08,
+          "net_usd_per_trade": -17.59,
+          "net_usd_total": -1125.61,
+          "params": {
+            "length": 21,
+            "oversold": 25
+          },
+          "quarter": "Q2",
+          "t_stat": -6.6,
+          "trades": 64,
+          "win_rate": 0.266
+        },
+        {
+          "edge_ticks_per_trade": -3.88,
+          "gross_ticks_per_trade": -5.75,
+          "net_usd_per_trade": -8.43,
+          "net_usd_total": -649.23,
+          "params": {
+            "length": 21,
+            "oversold": 25
+          },
+          "quarter": "Q3",
+          "t_stat": -3.03,
+          "trades": 77,
+          "win_rate": 0.416
+        },
+        {
+          "edge_ticks_per_trade": -5.92,
+          "gross_ticks_per_trade": -7.82,
+          "net_usd_per_trade": -11.01,
+          "net_usd_total": -726.84,
+          "params": {
+            "length": 21,
+            "oversold": 25
+          },
+          "quarter": "Q4",
+          "t_stat": -3.84,
+          "trades": 66,
+          "win_rate": 0.424
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": -6.81,
+        "gross_ticks_per_trade": -8.71,
+        "net_usd_per_trade": -12.13,
+        "net_usd_total": -3263.56,
+        "t_stat": -8.65,
+        "trades": 269,
+        "win_rate": 0.372
+      }
+    },
+    "pine_trend": {
+      "folds": [
+        {
+          "edge_ticks_per_trade": 8.84,
+          "gross_ticks_per_trade": 7.02,
+          "net_usd_per_trade": 9.08,
+          "net_usd_total": 5687.04,
+          "params": {
+            "atr_mult": 1.0,
+            "length": 30
+          },
+          "quarter": "Q1",
+          "t_stat": 1.4,
+          "trades": 626,
+          "win_rate": 0.348
+        },
+        {
+          "edge_ticks_per_trade": 5.83,
+          "gross_ticks_per_trade": 4.02,
+          "net_usd_per_trade": 3.07,
+          "net_usd_total": 2031.44,
+          "params": {
+            "atr_mult": 1.0,
+            "length": 30
+          },
+          "quarter": "Q2",
+          "t_stat": 0.48,
+          "trades": 661,
+          "win_rate": 0.333
+        },
+        {
+          "edge_ticks_per_trade": 1.45,
+          "gross_ticks_per_trade": -0.38,
+          "net_usd_per_trade": -5.73,
+          "net_usd_total": -3933.52,
+          "params": {
+            "atr_mult": 1.0,
+            "length": 30
+          },
+          "quarter": "Q3",
+          "t_stat": -0.93,
+          "trades": 687,
+          "win_rate": 0.303
+        },
+        {
+          "edge_ticks_per_trade": 21.31,
+          "gross_ticks_per_trade": 19.59,
+          "net_usd_per_trade": 34.21,
+          "net_usd_total": 11256.16,
+          "params": {
+            "atr_mult": 1.0,
+            "length": 80
+          },
+          "quarter": "Q4",
+          "t_stat": 3.34,
+          "trades": 329,
+          "win_rate": 0.386
+        }
+      ],
+      "oos": {
+        "edge_ticks_per_trade": 7.55,
+        "gross_ticks_per_trade": 5.75,
+        "net_usd_per_trade": 6.53,
+        "net_usd_total": 15041.12,
+        "t_stat": 1.88,
+        "trades": 2303,
+        "win_rate": 0.336
+      }
+    }
+  }
+}

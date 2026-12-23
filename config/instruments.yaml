@@ -1,0 +1,12 @@
+# Contract specs and the cost model used by the backtester and the simulated broker.
+#
+# slippage_ticks: ticks per side, applied to every market fill and stop fill. Production
+#   measured these from live fills against the open of the bar after each signal.
+# commission: all-in cost per contract per side in USD (broker commission plus exchange
+#   and regulatory fees). These are illustrative; set them from your own statements.
+# collar_ticks: entries and exits go out as limits this many ticks through the last trade,
+#   so a fill can never land further away than that.
+MES: {tick_size: 0.25, tick_value: 1.25, commission: 0.62, slippage_ticks: 1, collar_ticks: 20}
+MNQ: {tick_size: 0.25, tick_value: 0.50, commission: 0.62, slippage_ticks: 1, collar_ticks: 20}
+MGC: {tick_size: 0.10, tick_value: 1.00, commission: 0.82, slippage_ticks: 1, collar_ticks: 20}
+MCL: {tick_size: 0.01, tick_value: 1.00, commission: 0.82, slippage_ticks: 2, collar_ticks: 20}

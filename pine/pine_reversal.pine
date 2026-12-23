@@ -1,0 +1,89 @@
+//@version=6
+// pine_reversal: RSI(length) below oversold goes long, above 100 - oversold goes short,
+// out when RSI crosses back through 50.
+//
+// Runs on a 1-minute MES chart, regular session only, with the same session restarts and
+// end-of-session flat as its Python port (PineReversal in src/tradebot/strategies/rules.py).
+//
+// This is the strategy whose original alerts fired intrabar, on the first tick that met the
+// condition, while TradingView's strategy tester judged it on bar close. It now computes
+// on bar close only, and its alerts carry bar_close so the gateway can refuse anything else.
+strategy("pine_reversal", overlay = false, calc_on_every_tick = false, pyramiding = 0,
+         default_qty_type = strategy.fixed, default_qty_value = 1)
+
+length   = input.int(21, "RSI length", minval = 2)
+oversold = input.float(25, "Oversold (overbought is 100 minus this)", minval = 1, maxval = 49)
+flatBars = input.int(5, "Flat for the last N bars of the session", minval = 1)
+secret   = input.string("", "Webhook secret (TV_WEBHOOK_SECRET)")
+contract = input.string("MES", "Contract code sent to the gateway")
+
+var float prev     = na
+var float upSum    = 0.0
+var float dnSum    = 0.0
+var float up       = na
+var float dn       = na
+var int   n        = 0
+var int   held     = 0
+var int   barNo    = -1
+var int   lastSide = 0
+
+if session.isfirstbar_regular
+    prev  := na
+    upSum := 0.0
+    dnSum := 0.0
+    up    := na
+    dn    := na
+    n     := 0
+    held  := 0
+    barNo := -1
+barNo += 1
+
+float rsi = na
+if not na(prev)
+    ch = close - prev
+    u = math.max(ch, 0)
+    d = math.max(-ch, 0)
+    n += 1
+    if n <= length
+        upSum += u
+        dnSum += d
+        if n == length
+            up := upSum / length
+            dn := dnSum / length
+    else
+        up := (up * (length - 1) + u) / length
+        dn := (dn * (length - 1) + d) / length
+    if not na(up) and not na(dn)
+        rsi := dn == 0 ? 100 : 100 - 100 / (1 + up / dn)
+prev := close
+
+int side = 0
+if barNo >= 390 - flatBars
+    side := 0
+else if not na(rsi)
+    if held == 0
+        if rsi < oversold
+            held := 1
+        else if rsi > 100 - oversold
+            held := -1
+    else if (held == 1 and rsi >= 50) or (held == -1 and rsi <= 50)
+        held := 0
+    side := held
+
+alertMessage(int target) =>
+    '{"secret":"' + secret + '","alert_id":"pine_reversal-' + str.tostring(time) + '-' + str.tostring(target) +
+     '","strategy":"pine_reversal","symbol":"' + contract + '","target":' + str.tostring(target) +
+     ',"bar_time":' + str.tostring(time) + ',"bar_close":' + (barstate.isconfirmed ? "true" : "false") + '}'
+
+if side != lastSide
+    alert(alertMessage(side), alert.freq_once_per_bar_close)
+    if side == 1
+        strategy.entry("long", strategy.long)
+    else if side == -1
+        strategy.entry("short", strategy.short)
+    else
+        strategy.close_all()
+    lastSide := side
+
+plot(rsi, "RSI", color = color.new(color.purple, 0))
+hline(50)

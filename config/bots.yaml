@@ -1,0 +1,97 @@
+# The seven bots, the account-wide limits and the risk settings.
+#
+# source: python bots run inside the execution service; webhook bots are TradingView
+#   strategies whose bar-close alerts arrive through the webhook gateway. The backtester
+#   runs a Python port of each Pine strategy (pine/*.pine is the TradingView side).
+# size: contracts per signal. max_contracts: the per-bot cap the risk layer enforces.
+# daily_loss_limit: USD, realized plus open P&L for the session. A breach flattens the
+#   bot and halts it until the next session.
+# params: defaults for research. The live service trades research/frozen-params.json.
+# grid: the values the walk-forward search may choose from.
+
+account:
+  max_contracts: 10          # gross micros across every bot, open and working
+  daily_loss_limit: 1500     # USD; a breach flattens everything and halts until the next session
+
+risk:
+  order_rate_per_minute: 5   # per bot, rolling 60 seconds; the 6th order halts the bot
+  stale_data_seconds: 5      # last trade older than this holds every order
+  reconcile_seconds: 60      # position check against the broker
+  disconnect_alert_seconds: 30
+
+holdout:
+  train_start: "2023-01-02"
+  train_end: "2024-12-31"
+  final_start: "2025-01-01"
+  final_end: "2025-12-31"
+
+bots:
+  index_trend:
+    contract: MES
+    source: python
+    kind: ema_trend
+    size: 2
+    max_contracts: 2
+    daily_loss_limit: 300
+    params: {fast: 20, slow: 90, band_ticks: 2, stop_ticks: 24, target_ticks: 72}
+    grid: {fast: [10, 20, 30], slow: [60, 90, 120]}
+
+  index_opening_range:
+    contract: MES
+    source: python
+    kind: opening_range
+    size: 2
+    max_contracts: 2
+    daily_loss_limit: 300
+    params: {range_minutes: 30, exit_minute: 150, stop_ticks: 24, target_ticks: 80}
+    grid: {range_minutes: [15, 30, 45], stop_ticks: [16, 24, 32]}
+
+  index_mean_reversion:
+    contract: MNQ
+    source: python
+    kind: zscore_reversion
+    size: 1
+    max_contracts: 1
+    daily_loss_limit: 150
+    params: {lookback: 40, entry_z: 2.0, stop_ticks: 40, target_ticks: 40}
+    grid: {lookback: [20, 40, 60], entry_z: [1.5, 2.0, 2.5]}
+
+  gold_breakout:
+    contract: MGC
+    source: python
+    kind: donchian_breakout
+    size: 1
+    max_contracts: 1
+    daily_loss_limit: 200
+    params: {channel: 60, stop_ticks: 30, target_ticks: 90}
+    grid: {channel: [30, 60, 90], stop_ticks: [20, 30, 40]}
+
+  crude_intraday:
+    contract: MCL
+    source: python
+    kind: short_momentum
+    size: 1
+    max_contracts: 1
+    daily_loss_limit: 200
+    params: {lookback: 5, threshold_ticks: 6, hold: 10, stop_ticks: 15, target_ticks: 30}
+    grid: {lookback: [3, 5, 10], threshold_ticks: [4, 6, 10]}
+
+  pine_trend:
+    contract: MNQ
+    source: webhook
+    kind: pine_trend
+    size: 4
+    max_contracts: 4
+    daily_loss_limit: 300
+    params: {length: 50, atr_mult: 0.5, stop_ticks: 60, target_ticks: 160}
+    grid: {length: [30, 50, 80], atr_mult: [0.0, 0.5, 1.0]}
+
+  pine_reversal:
+    contract: MES
+    source: webhook
+    kind: pine_reversal
+    size: 1
+    max_contracts: 1
+    daily_loss_limit: 150
+    params: {length: 14, oversold: 30, stop_ticks: 24, target_ticks: 24}
+    grid: {length: [7, 14, 21], oversold: [25, 30]}
