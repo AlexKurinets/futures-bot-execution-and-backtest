@@ -78,7 +78,7 @@ def _events(spec: dict, cfg: Config, cols: dict[str, list[Bar]], rng: random.Ran
 def replay(cfg: Config, session: dict) -> dict:
     syms = session["symbols"]
     bars = {s: [Bar(s, *row) for row in session["bars"][s]] for s in syms}
-    sim = SimBroker(cfg.instruments, cfg.costs)
+    sim = SimBroker(cfg.instruments, cfg.depth)
     svc = ExecutionService(cfg, sim)
     by_minute: dict[int, list[dict]] = {}
     for e in session["events"]:

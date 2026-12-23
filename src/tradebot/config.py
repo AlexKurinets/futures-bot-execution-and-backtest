@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from .costs import CostModel, load_costs
+from .depth import DepthModel, load_depth
 
 ROOT = Path(os.environ.get("TRADEBOT_ROOT", Path(__file__).resolve().parents[2]))
 CONFIG_DIR = Path(os.environ.get("TRADEBOT_CONFIG", ROOT / "config"))
@@ -92,7 +92,7 @@ class Config:
     account: Account
     risk: RiskSettings
     holdout: Holdout
-    costs: CostModel
+    depth: DepthModel
 
     def bot(self, name: str) -> Bot:
         return self.bots[name]
@@ -128,12 +128,12 @@ def load_config(config_dir: Path | None = None, frozen: Path | None = None) -> C
         account=Account(**raw["account"]),
         risk=RiskSettings(**raw["risk"]),
         holdout=Holdout(**raw["holdout"]),
-        costs=load_costs(cdir / "costs.yaml"),
+        depth=load_depth(cdir / "depth.yaml"),
     )
 
 
-def default_costs() -> CostModel:
-    return load_costs(CONFIG_DIR / "costs.yaml")
+def default_depth() -> DepthModel:
+    return load_depth(CONFIG_DIR / "depth.yaml")
 
 
 def frozen_path() -> Path:

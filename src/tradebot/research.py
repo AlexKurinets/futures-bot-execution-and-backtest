@@ -6,7 +6,7 @@
    quarters of the last training year is reported alongside it: for each quarter, the
    point picked on all data before that quarter, scored on that quarter.
 2. The chosen parameters are written to research/frozen-params.json with a SHA-256 hash
-   of the parameters, the cost model and the date windows.
+   of the parameters, the fill model (depth.yaml, commissions, collars) and the date windows.
 3. ``holdout``: run the frozen parameters over the final 12 months. The first run is
    appended to research/holdout-ledger.jsonl. A later run with the same hash must
    reproduce that result exactly; a run with a different hash is refused, because the
@@ -56,7 +56,7 @@ def _run_combo(args) -> tuple[str, dict, list]:
     cfg = load_config(Path(config_dir) if config_dir else None)
     bot = cfg.bots[bot_name].with_params(params)
     bars = synthetic.load(bot.contract, Path(data_dir)).between(start, end)
-    res = run(bot, cfg.inst(bot.contract), bars, costs=cfg.costs)
+    res = run(bot, cfg.inst(bot.contract), bars, depth=cfg.depth)
     return bot_name, params, res.trades
 
 
@@ -70,7 +70,7 @@ def _pool_map(fn, jobs, workers):
 def params_hash(cfg: Config, params: dict) -> str:
     costs = {"instruments": {s: {"commission": i.commission, "collar_ticks": i.collar_ticks}
                              for s, i in sorted(cfg.instruments.items())},
-             "model": cfg.costs.as_dict()}
+             "fills": cfg.depth.as_dict()}
     h = cfg.holdout
     blob = json.dumps({"params": params, "costs": costs,
                        "windows": [h.train_start, h.train_end, h.final_start, h.final_end]},
@@ -203,7 +203,7 @@ def holdout(cfg: Config | None = None, frozen_file: Path = RESEARCH_DIR / "froze
     same = [e for e in entries if e["hash"] == frozen["hash"]]
     if same:
         if same[0]["result"] != result:
-            raise HoldoutMismatch("same frozen parameters, different result: the data, the cost model or the "
+            raise HoldoutMismatch("same frozen parameters, different result: the data, the fill model or the "
                                   "code changed since the recorded run")
         return result, False
     Path(ledger).parent.mkdir(parents=True, exist_ok=True)
@@ -226,8 +226,9 @@ def report_markdown(cfg: Config, frozen: dict, result: dict) -> str:
         f"{h.train_start} to {h.train_end}; the final period {h.final_start} to {h.final_end} was run once with "
         "them and recorded in `research/holdout-ledger.jsonl`. Synthetic data from `tradebot seed`.",
         "",
-        "Edge is ticks per contract per trade before trading costs. Cost per side is the spread, delay and size "
-        "cost the backtest charged each fill on average, in ticks (config/costs.yaml). Net is USD per trade after "
+        "Edge is ticks per contract per trade before trading costs. Cost per side is what the depth replay charged "
+        "each fill on average, in ticks against the bar's open or the stop price: the spread crossed, any levels "
+        "walked and the latency move (config/depth.yaml); targets fill at their price. Net is USD per trade after "
         "those costs and commission, for the bot's full size. t is the mean net per trade over its standard error.",
         "",
         "| Bot | Contract | Frozen parameters | Training net/trade | Final trades | Final edge (ticks) | "

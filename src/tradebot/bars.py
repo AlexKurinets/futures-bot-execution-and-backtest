@@ -3,7 +3,8 @@
 The synthetic calendar runs every contract on one regular session, 14:30 to 21:00 UTC
 (08:30 to 15:00 Chicago in winter), 390 one-minute bars, weekdays only, no holidays and
 no daylight saving. A bar's ``ts`` is its open time; it closes at ``ts + 60``. Each bar
-carries the top of the book when it opens: the spread in ticks and the displayed size.
+carries the top of the book when it opens, the spread in ticks and the size at the best bid
+and offer, from which synthetic.depth_snapshot builds ten levels a side.
 """
 from __future__ import annotations
 

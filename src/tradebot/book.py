@@ -1,16 +1,16 @@
 """Working orders and the fill model, shared by the backtester and the simulated broker.
 
-Fill rules. ``cost`` is the per-side cost from costs.py for that contract, minute, quote and
-order size: half the quoted spread, a delay by time of day, and a size cost past the
-displayed size. Fill prices are expected-cost prices, so they can sit between ticks.
+Orders fill against order book depth (depth.py):
 
 * Entries and exits are sent as limits ``collar_ticks`` through the last trade. On the
-  first bar after submission they fill at that bar's open plus cost, unless that is beyond
-  the collar; then they fill at the collar price if the bar trades there, or keep resting.
-* A protective stop that was already resting fills at the open minus cost if the bar
-  gaps through it, otherwise at the stop minus cost when the bar trades through it.
-* A profit target fills at the open if the bar opens beyond it, otherwise at its price
-  only if the bar trades at least one tick through it (touching is not a fill).
+  first bar after submission they walk the book at that bar's open for their full size,
+  moved against them by the latency for the contract and minute. If that average is beyond
+  the collar, they fill at the collar price if the bar trades there, or keep resting.
+* A protective stop fires when the bar trades through it and walks a book anchored at its
+  price; if the bar gaps through, it walks the book at the open.
+* A profit target joins the back of the queue at its price. It fills at its price when the
+  bar trades a tick through it or when the volume traded at its price clears the queue
+  ahead of it, and at the open if the bar opens beyond it.
 * Stops and targets are children of the entry. They are created with the entry, become
   active when it fills and are priced from its fill price, so the position is protected at
   the broker from the first bar. They are one-cancels-other. If a bar reaches both, the
@@ -19,10 +19,11 @@ displayed size. Fill prices are expected-cost prices, so they can sit between ti
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 
 from .bars import Bar
-from .config import Instrument, default_costs
-from .costs import CostModel
+from .config import Instrument, default_depth
+from .depth import Book, DepthModel, anchored, walk
 from .tags import child_ref
 
 EPS = 1e-9
@@ -42,6 +43,7 @@ class Order:
     stop_ticks: int | None = None
     target_ticks: int | None = None
     active: bool = True
+    queue_ahead: float | None = None   # a resting target's place in the queue, in contracts
 
     @property
     def is_child(self) -> bool:
@@ -69,59 +71,76 @@ def _slip(side: int, px: float, ref: float, inst: Instrument) -> float:
     return round((px - ref) * side / inst.tick_size, 6)
 
 
-def market_fill(side: int, limit: float, bar: Bar, inst: Instrument, cost_ticks: float) -> float | None:
-    px = bar.open + side * cost_ticks * inst.tick_size
-    if side > 0:
-        if px <= limit + EPS:
-            return _px(px)
-        if bar.low <= limit + EPS:
-            return inst.round_price(limit)
-    else:
-        if px >= limit - EPS:
-            return _px(px)
-        if bar.high >= limit - EPS:
-            return inst.round_price(limit)
-    return None
-
-
-def stop_fill(side: int, stop: float, bar: Bar, inst: Instrument, gap_allowed: bool,
-              cost_ticks: float) -> float | None:
-    """``side`` is the stop order's side: -1 sells (protects a long), +1 buys."""
-    cost = cost_ticks * inst.tick_size
-    if side < 0:
-        if gap_allowed and bar.open <= stop + EPS:
-            return _px(bar.open - cost)
-        if bar.low <= stop + EPS:
-            return _px(stop - cost)
-    else:
-        if gap_allowed and bar.open >= stop - EPS:
-            return _px(bar.open + cost)
-        if bar.high >= stop - EPS:
-            return _px(stop + cost)
-    return None
-
-
-def limit_fill(side: int, limit: float, bar: Bar, inst: Instrument, gap_allowed: bool) -> float | None:
-    if side < 0:
-        if gap_allowed and bar.open >= limit - EPS:
-            return inst.round_price(bar.open)
-        if bar.high >= limit + inst.tick_size - EPS:
-            return inst.round_price(limit)
-    else:
-        if gap_allowed and bar.open <= limit + EPS:
-            return inst.round_price(bar.open)
-        if bar.low <= limit - inst.tick_size + EPS:
-            return inst.round_price(limit)
-    return None
+def _default_source(bar: Bar, tick: float, levels: int) -> Book:
+    from .synthetic import depth_snapshot
+    return depth_snapshot(bar, tick, levels)
 
 
 class OrderBook:
-    def __init__(self, instruments: dict[str, Instrument], costs: CostModel | None = None, first_id: int = 1):
+    def __init__(self, instruments: dict[str, Instrument], depth: DepthModel | None = None,
+                 book_source: Callable[[Bar, float, int], Book] | None = None, first_id: int = 1):
         self.instruments = instruments
-        self.costs = costs or default_costs()
+        self.depth = depth or default_depth()
+        self.book_source = book_source or _default_source
         self.orders: dict[int, Order] = {}
         self._next = first_id
 
+    # ---------------------------------------------------------------- the fill model
+    def book_at(self, bar: Bar) -> Book:
+        return self.book_source(bar, self.instruments[bar.symbol].tick_size, self.depth.levels)
+
+    def market_price(self, side: int, qty: int, bar: Bar, book: Book) -> float:
+        tick = self.instruments[bar.symbol].tick_size
+        lat = self.depth.latency_ticks(bar.symbol, bar.ts) * tick
+        return walk(book.side_for(side), qty, side, tick) + side * lat
+
+    def market_fill(self, o: Order, bar: Bar, book: Book) -> float | None:
+        inst = self.instruments[bar.symbol]
+        px = self.market_price(o.side, o.qty, bar, book)
+        if o.side * (px - o.price) <= EPS:
+            return _px(px)
+        reached = bar.low <= o.price + EPS if o.side > 0 else bar.high >= o.price - EPS
+        return inst.round_price(o.price) if reached else None
+
+    def stop_fill(self, c: Order, bar: Bar, book: Callable[[], Book], gap_allowed: bool) -> tuple[float, float] | None:
+        """Returns (fill price, reference price) or None. ``book`` builds the book only if the stop fires."""
+        tick = self.instruments[bar.symbol].tick_size
+        if gap_allowed and c.side * (bar.open - c.price) >= -EPS:
+            return _px(self.market_price(c.side, c.qty, bar, book())), bar.open
+        hit = bar.low <= c.price + EPS if c.side < 0 else bar.high >= c.price - EPS
+        if not hit:
+            return None
+        at_stop = anchored(book(), c.side, c.price, tick)
+        return _px(self.market_price(c.side, c.qty, bar, at_stop)), c.price
+
+    def queue_at(self, side: int, price: float, bar: Bar, book: Book) -> float:
+        """Size queued ahead of a new resting order at ``price``: the size on that level of the
+        book, or the deepest level's size if the price is beyond the book."""
+        tick = self.instruments[bar.symbol].tick_size
+        levels = book.bids if side > 0 else book.asks        # a resting buy joins the bids
+        k = round(abs(price - levels[0][0]) / tick)
+        return float(levels[min(k, len(levels) - 1)][1])
+
+    def target_fill(self, c: Order, bar: Bar, gap_allowed: bool) -> float | None:
+        tick = self.instruments[bar.symbol].tick_size
+        if c.side < 0:
+            if gap_allowed and bar.open >= c.price - EPS:
+                return _px(bar.open)
+            through, touched = bar.high >= c.price + tick - EPS, bar.high >= c.price - EPS
+        else:
+            if gap_allowed and bar.open <= c.price + EPS:
+                return _px(bar.open)
+            through, touched = bar.low <= c.price - tick + EPS, bar.low <= c.price + EPS
+        if through:
+            return c.price
+        if touched:
+            levels_traded = round((bar.high - bar.low) / tick) + 1
+            c.queue_ahead -= bar.volume / levels_traded
+            if c.queue_ahead <= 0:
+                return c.price
+        return None
+
+    # ---------------------------------------------------------------- orders
     def _new_id(self) -> int:
         oid = self._next
         self._next += 1
@@ -166,15 +185,20 @@ class OrderBook:
         if not self.orders:
             return []
         inst = self.instruments[bar.symbol]
+        mine = [o for o in self.orders.values() if o.symbol == bar.symbol]
+        if not mine:
+            return []
+        built: list[Book] = []
+
+        def book() -> Book:            # built only when a fill is attempted
+            if not built:
+                built.append(self.book_at(bar))
+            return built[0]
+
         fills: list[Fill] = []
-        mine = sorted((o for o in self.orders.values() if o.symbol == bar.symbol and o.step < step),
-                      key=lambda o: o.order_id)
         activated: set[int] = set()
-        for o in mine:
-            if o.kind != "mkt":
-                continue
-            cost = self.costs.per_side_ticks(bar.symbol, bar.ts, bar.spread, bar.size, o.qty)
-            px = market_fill(o.side, o.price, bar, inst, cost)
+        for o in sorted((o for o in mine if o.kind == "mkt" and o.step < step), key=lambda o: o.order_id):
+            px = self.market_fill(o, bar, book())
             if px is None:
                 continue
             del self.orders[o.order_id]
@@ -186,6 +210,8 @@ class OrderBook:
                     sign = -1 if c.kind == "stp" else 1
                     c.price = inst.round_price(px + o.side * sign * ticks * inst.tick_size)
                     c.active = True
+                    if c.kind == "lmt":
+                        c.queue_ahead = self.queue_at(c.side, c.price, bar, book())
                     activated.add(c.order_id)
         groups: dict[int, list[Order]] = {}
         for o in self.orders.values():
@@ -196,17 +222,16 @@ class OrderBook:
             for c in kids:
                 gap = c.order_id not in activated
                 if c.kind == "stp":
-                    cost = self.costs.per_side_ticks(bar.symbol, bar.ts, bar.spread, bar.size, c.qty)
-                    px = stop_fill(c.side, c.price, bar, inst, gap, cost)
+                    got = self.stop_fill(c, bar, book, gap)
+                    if got is None:
+                        continue
+                    px, ref_px = got
+                    slip = _slip(c.side, px, ref_px, inst)
                 else:
-                    px = limit_fill(c.side, c.price, bar, inst, gap)
-                if px is None:
-                    continue
-                slip = 0.0
-                if c.kind == "stp":
-                    gapped = gap and ((c.side < 0 and bar.open <= c.price + EPS)
-                                      or (c.side > 0 and bar.open >= c.price - EPS))
-                    slip = _slip(c.side, px, bar.open if gapped else c.price, inst)
+                    px = self.target_fill(c, bar, gap)
+                    if px is None:
+                        continue
+                    slip = 0.0
                 fills.append(Fill(c.order_id, c.ref, c.symbol, c.side, c.qty, px, c.kind, bar.ts, slip))
                 for k in groups[pid]:
                     self.orders.pop(k.order_id, None)

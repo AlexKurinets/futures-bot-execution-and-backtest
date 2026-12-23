@@ -2,8 +2,8 @@
 
 It imports the same strategy classes the execution service runs, plans orders with the
 same ``plan_orders`` and fills them with the same order book the simulated broker uses:
-the next bar's open plus half the quoted spread, a delay by time of day and a size cost,
-collared, brackets resting from the fill, real commissions.
+orders walk ten levels of depth at the next bar's open after the measured latency, collared,
+brackets resting from the fill, targets filled by queue position, real commissions.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from .bars import Bar
 from .book import OrderBook
 from .config import Bot, Instrument
-from .costs import CostModel
+from .depth import DepthModel
 from .orders import PositionTracker, Target, Trade, plan_orders
 from .strategies import Strategy, build
 from .tags import CHILD_LEGS, parse_ref
@@ -71,9 +71,9 @@ class BacktestResult:
 
 
 def run(bot: Bot, inst: Instrument, bars, strategy: Strategy | None = None,
-        costs: CostModel | None = None) -> BacktestResult:
+        depth: DepthModel | None = None, book_source=None) -> BacktestResult:
     strategy = strategy or build(bot, inst)
-    book = OrderBook({inst.symbol: inst}, costs)
+    book = OrderBook({inst.symbol: inst}, depth, book_source)
     trk = PositionTracker(bot.name, inst)
     res = BacktestResult(bot.name)
     parents: dict[str, int] = {}

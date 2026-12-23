@@ -12,14 +12,18 @@ the backtest results have a known answer:
 * opening drive (MES only): on some days the first close outside the 30-minute opening
   range starts a move in that direction for the next 90 minutes. The share of such days
   falls from 60% in 2023-24 to 10% in the final year;
-* quotes: the top of the book at each bar's open, a spread in ticks and a displayed size,
-  wider and thinner at the open, a little wider at the close, and on MCL much wider and
-  thinner after the Wednesday inventory report. The cost model reads them.
+* the order book: each bar stores the top of the book at its open, a spread in ticks and
+  the size at the best bid and offer (wider and thinner at the open, a little wider at the
+  close, and on MCL much wider and thinner after the Wednesday inventory report).
+  ``depth_snapshot`` builds ten levels a side from it, deeper levels growing from the best
+  one, the same book every time for the same bar.
 
 Nothing here is fitted to real prices. Prices are integer ticks times the tick size.
 """
 from __future__ import annotations
 
+import math
+import random
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -28,22 +32,26 @@ import numpy as np
 
 from .bars import BAR_SECONDS, SESSION_BARS, SESSION_OPEN, Bar, parse_day
 from .config import DATA_DIR, load_instruments
+from .depth import Book
 
 SEED = 20251231
 START, END = "2023-01-02", "2025-12-31"
 
-# quotes: wide = chance of a spread wider than one tick; size = median displayed contracts;
-#   floor = the smallest displayed size; report = chance of a wide spread after the MCL report.
+# quotes: wide = chance of a spread wider than one tick; size = median contracts at the best bid
+#   and offer; floor = the smallest; report = chance of a wide spread after the MCL report;
+#   growth = how much each deeper level adds to the best level's size; volume = median per minute.
 # vol: ticks per minute; drift_sd: ticks per minute; drift_hl: minutes;
 # drive: share of opening-drive days by year; drive_ticks: extra ticks per minute for drive_minutes.
 WORLD = {
     "MES": dict(start=4800.0, vol=4.0, drift_hl=60, drift_sd=0.40, drift_morning=0.3,
                 drive={2023: 0.6, 2024: 0.6, 2025: 0.1}, drive_ticks=0.40, drive_minutes=90,
-                quotes=dict(wide=0.02, size=150, floor=20)),
-    "MNQ": dict(start=17000.0, vol=16.0, drift_hl=60, drift_sd=1.4, quotes=dict(wide=0.08, size=15, floor=6)),
-    "MGC": dict(start=2000.0, vol=5.0, drift_hl=90, drift_sd=0.45, quotes=dict(wide=0.15, size=8, floor=3)),
+                quotes=dict(wide=0.02, size=150, floor=20, growth=0.6, volume=3000)),
+    "MNQ": dict(start=17000.0, vol=16.0, drift_hl=60, drift_sd=1.4,
+                quotes=dict(wide=0.08, size=15, floor=6, growth=0.4, volume=900)),
+    "MGC": dict(start=2000.0, vol=5.0, drift_hl=90, drift_sd=0.45,
+                quotes=dict(wide=0.15, size=8, floor=3, growth=0.3, volume=250)),
     "MCL": dict(start=75.00, vol=4.0, drift_hl=5, drift_sd=0.9,
-                quotes=dict(wide=0.10, size=12, floor=4, report=0.7)),
+                quotes=dict(wide=0.10, size=12, floor=4, report=0.7, growth=0.4, volume=600)),
 }
 SYMBOLS = tuple(WORLD)
 
@@ -200,7 +208,9 @@ def generate(symbol: str, start: str = START, end: str = END, seed: int = SEED,
     day_ts = np.array([parse_day(d.isoformat()) for d in days], dtype=np.int64)
     ts = (day_ts[:, None] + SESSION_OPEN + minute[None, :] * BAR_SECONDS).ravel()
     tick = inst.tick_size
-    vol = rng.integers(200, 4000, n * SESSION_BARS).astype(np.int32)
+    med = spec["quotes"]["volume"]
+    vol = np.maximum(1, np.round(np.exp(rng.normal(np.log(med), 0.5, (n, SESSION_BARS))) * profile[None, :]))
+    vol = vol.astype(np.int32).ravel()
 
     def px(a):
         return np.round(a.ravel() * tick, 10)
@@ -228,3 +238,29 @@ def load(symbol: str, data_dir: Path = DATA_DIR / "bars") -> BarArray:
         raise FileNotFoundError(f"{path} is missing: run `tradebot seed` first")
     z = np.load(path)
     return BarArray(symbol, z["ts"], z["open"], z["high"], z["low"], z["close"], z["volume"], z["spread"], z["size"])
+
+
+_CODE = {s: i + 1 for i, s in enumerate(SYMBOLS)}
+
+
+def depth_snapshot(bar: Bar, tick: float, levels: int = 10) -> Book:
+    """Ten levels a side at the bar's open, generated from the bar alone so the backtester
+    and the simulated gateway always see the same book. The open printed on the bid or the
+    offer with equal odds; the best levels carry the bar's displayed size."""
+    growth = WORLD.get(bar.symbol, {}).get("quotes", {}).get("growth", 0.5)
+    rnd = random.Random(bar.ts * 16 + _CODE.get(bar.symbol, 0))
+    if rnd.random() < 0.5:
+        best_bid, best_ask = bar.open, bar.open + bar.spread * tick
+    else:
+        best_bid, best_ask = bar.open - bar.spread * tick, bar.open
+
+    def levels_from(best: float, sign: int) -> tuple:
+        out = [(round(best, 10), bar.size)]
+        for k in range(1, levels):
+            size = max(1, round(bar.size * (1 + growth * k) * math.exp(rnd.gauss(0.0, 0.35))))
+            out.append((round(best + sign * k * tick, 10), size))
+        return tuple(out)
+
+    bids = levels_from(best_bid, -1)
+    asks = levels_from(best_ask, 1)
+    return Book(bids=bids, asks=asks)

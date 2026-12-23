@@ -41,7 +41,7 @@ def cmd_backtest(a) -> int:
     bars = synthetic.load(bot.contract, Path(a.data))
     start = parse_day(a.start) if a.start else None
     end = parse_day(a.end) + 86400 if a.end else None
-    res = run(bot, cfg.inst(bot.contract), bars.between(start, end), costs=cfg.costs)
+    res = run(bot, cfg.inst(bot.contract), bars.between(start, end), depth=cfg.depth)
     _print({"bot": bot.name, "params": bot.params, **res.stats().as_dict()})
     return 0
 
