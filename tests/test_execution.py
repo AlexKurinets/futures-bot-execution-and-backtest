@@ -186,6 +186,7 @@ def test_stale_data_holds_orders_until_the_feed_is_back(cfg):
     h.step()
     assert h.sent() == []
     assert any(r["status"] == "held" and "old" in r["reason"] for r in h.svc.journal["orders"])
+    assert sum("stale data on MES" in n["message"] for n in h.svc.journal["notifications"]) == 1
     h.step()
     assert len(h.sent()) == 1
 

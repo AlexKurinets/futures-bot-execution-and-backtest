@@ -209,6 +209,7 @@ class ExecutionService:
                 if st.last_hold != leg.ref + d.check:
                     st.last_hold = leg.ref + d.check
                     self._order_row(leg, "held", d.detail)
+                    self.notifier.send(self.now, "alert", f"{name}: order held, stale data on {leg.symbol} ({d.detail})")
                 return
             if d.action in ("reject", "halt"):
                 if st.last_hold == leg.ref + d.check:

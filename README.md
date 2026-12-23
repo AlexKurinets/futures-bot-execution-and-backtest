@@ -43,9 +43,9 @@ Three services run in Docker Compose next to Postgres: the simulated gateway (`a
 | Contract cap per bot | before every entry, counting working orders | 1 to 4 micros, per bot | rejected |
 | Account contract cap | before every entry, open plus working, all bots | 10 micros gross | rejected |
 | Price collar | every entry and exit | sent as a limit 20 ticks through the last trade | rests at the collar instead of filling further away |
-| Data age | before every order | last trade older than 5 s | held until data is fresh |
+| Data age | before every order | last trade older than 5 s | held until data is fresh, alert |
 | Order rate | per bot, rolling 60 s | 5 orders | bot halted, alert |
-| Daily loss per bot | every minute's mark to market | $150 to $300, per bot | bot flattened, halted until the next session |
+| Daily loss per bot | every minute's mark to market (production marked every 10 s; the simulation moves a minute at a time) | $150 to $300, per bot | bot flattened, halted until the next session |
 | Account daily loss | same | $1,500 | everything flattened and halted |
 | Position mismatch | every 60 s and after reconnects | any difference, counting fills in flight | bots on that contract halted, alert |
 | Kill switch | `tradebot kill` or `POST /kill` | on demand | working orders cancelled, positions flattened, every bot halted |
