@@ -10,13 +10,13 @@ This is a reference implementation of the architecture behind a platform I built
 
 ```mermaid
 flowchart LR
-  PY["5 Python bots<br/>strategies/rules.py"] -->|target position| PLAN
-  TV["2 TradingView strategies<br/>pine/*.pine"] -->|bar-close alert| WH["Webhook gateway<br/>apps/webhook.py"]
-  WH -->|target position, via Postgres| PLAN
   subgraph EX["Execution service, one per account (execution.py)"]
     PLAN["plan_orders<br/>orders.py"] --> RISK["risk checks<br/>risk.py"] --> SEND["tagged, collared<br/>bracket orders"]
     REC["reconcile every 60 s,<br/>counting fills in flight"]
   end
+  PY["5 Python bots<br/>strategies/rules.py"] -->|target position| PLAN
+  TV["2 TradingView strategies<br/>pine/*.pine"] -->|bar-close alert| WH["Webhook gateway<br/>apps/webhook.py"]
+  WH -->|target position, via Postgres| PLAN
   SEND --> GW["broker adapter<br/>broker/ (simulated gateway)"]
   GW -->|executions, open orders, positions| EX
   EX --> PG[("Postgres event log")]
